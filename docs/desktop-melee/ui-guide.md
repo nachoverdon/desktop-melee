@@ -333,7 +333,8 @@ Source: [`DisplayTab.swift`](../../desktop-melee/ui/DisplayTab.swift).
 - **Stocks and percents**: "Island" puts them beside the notch in a black
   island ("Beside the notch, in a black island."). "Bottom" is Melee's own
   HUD ("Melee's own, at the bottom of the screen."). "Hidden" shows none
-  ("No stocks or percents on screen."). On a system without an island
+  ("No stocks or percents on screen."), including the SCORE-1 / SCORE+1
+  popups in Time matches. On a system without an island
   (`desktop_melee_platform_notch` reports height 0), Island falls back to
   Melee's HUD; a port should then offer Bottom and Hidden only. Older builds
   saved a `display.island` bool, migrated once to `display.hud`.

@@ -18,6 +18,10 @@
 #include <sysdolphin/baselib/gobjproc.h>
 #include <sysdolphin/baselib/jobj.h>
 
+#ifdef TARGET_PC
+#include "desktop_melee_game.h" /* desktop-melee */
+#endif
+
 /// Orphaned data strings from original ROM
 static char lbl_803F9780[] = "ScInfStc_scene_models";
 
@@ -194,6 +198,11 @@ void fn_802F770C(HSD_GObj* gobj, intptr_t callback)
 {
     HudIndex* status = ifStatus_GetHUDInfo();
     s32 slot = GetSlot(gobj);
+#ifdef TARGET_PC
+    if (desktop_melee_hide_stage() && desktop_melee_hud_mode() == DESKTOP_MELEE_HUD_HIDDEN) {
+        return; /* desktop-melee: score popups hidden with stocks and percents */
+    }
+#endif
 
     /* The search above yields -1 when the gobj is not in the table; retail
      * then read players[-1], i.e. 0x94 bytes before the HUD array. */
