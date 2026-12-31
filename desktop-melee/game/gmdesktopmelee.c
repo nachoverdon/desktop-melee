@@ -82,8 +82,11 @@ static void onEnterVs(GameModeState* state) {
                               St_Kind_Last;
     start->rules.item_freq = -1;
     start->rules.sd_penalty = -1;
-    start->rules.match_kind = MatchKind_Stock;
-    start->rules.is_stock = true;
+    /* No stocks is a Time match. With no time limit too there is no stock or
+     * clock end, so the match runs until restarted or stopped. */
+    const bool time_mode = setup.stocks == 0;
+    start->rules.match_kind = time_mode ? MatchKind_Time : MatchKind_Stock;
+    start->rules.is_stock = !time_mode;
     start->rules.timer_enabled = setup.time_seconds > 0;
     start->rules.time_limit = setup.time_seconds;
     start->rules.disable_pausing = 0;

@@ -156,7 +156,7 @@ typedef struct DesktopMeleePlayerSetup {
 } DesktopMeleePlayerSetup;
 
 typedef struct DesktopMeleeMatchSetup {
-    int stocks;       /* 1..99 */
+    int stocks;       /* 0..99; 0 = a Time match (no stock end) */
     int time_seconds; /* 0 = no time limit */
     int stage;        /* 0 = the Dock; else the StKind of a stage shown floating */
     DesktopMeleePlayerSetup players[2];

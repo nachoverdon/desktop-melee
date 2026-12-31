@@ -33,6 +33,7 @@ enum StartButton {
 final class MatchSettings: ObservableObject {
     private static var defaults: UserDefaults { Settings.defaults }
 
+    /// 0 = a Time match (with Time None too, it never ends on its own).
     @Published var stocks: Int {
         didSet { Self.defaults.set(stocks, forKey: "match.stocks"); push() }
     }
@@ -82,7 +83,7 @@ final class MatchSettings: ObservableObject {
     private func push() {
         var setup = DesktopMeleeMatchSetup()
         desktop_melee_match_setup(&setup)
-        setup.stocks = Int32(max(1, min(99, stocks)))
+        setup.stocks = Int32(max(0, min(99, stocks)))
         setup.time_seconds = Int32(max(0, minutes) * 60)
         setup.stage = Int32(stage)
         desktop_melee_set_match_setup(&setup)
@@ -139,8 +140,8 @@ struct MatchTab: View {
             Section(title: "Rules") {
                 StepperRow(symbol: "heart.fill", label: "Stocks",
                            value: "\(match.stocks)",
-                           canDecrement: match.stocks > 1, canIncrement: match.stocks < 99) {
-                    match.stocks = max(1, match.stocks - 1)
+                           canDecrement: match.stocks > 0, canIncrement: match.stocks < 99) {
+                    match.stocks = max(0, match.stocks - 1)
                 } increment: {
                     match.stocks = min(99, match.stocks + 1)
                 }

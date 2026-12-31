@@ -134,8 +134,8 @@ Source: [`MatchTab.swift`](../../desktop-melee/ui/MatchTab.swift).
 | Start Match / Restart Match | button; "Restart" while a match runs | | | `desktop_melee_request_match()` | now |
 | Pause and hide / Show | button; "Show" while hidden | | | `desktop_melee_toggle_pause_and_hide()` | now |
 | Pause and hide shortcut | a key with two or more modifiers | Control-Option-M | `match.pauseKey` | (the hotkey, section 12) | now |
-| Stocks | 1 to 99, steps of 1 | 4 | `match.stocks` | `desktop_melee_set_match_setup` (`stocks`) | next match |
-| Time | 0 to 99 minutes; 0 shows "None" | 7 | `match.minutes` | `desktop_melee_set_match_setup` (`time_seconds` = minutes × 60) | next match |
+| Stocks | 0 to 99, steps of 1; 0 is a Time match | 4 | `match.stocks` | `desktop_melee_set_match_setup` (`stocks`) | next match |
+| Time | 0 to 99 minutes; 0 shows "None" (with Stocks 0, no time limit) | 7 | `match.minutes` | `desktop_melee_set_match_setup` (`time_seconds` = minutes × 60) | next match |
 | Stage | Dock, Dock Stage or six floating stages | Dock | `match.stage` | `desktop_melee_set_match_setup` (`stage`) | next match |
 | Mod disc | Off or a verified Akaneia 1.0.1 or ACE 2.0.1 image | see settings below | `modDisc.path` | `desktop_melee_platform_ui_mod_disc` | next launch |
 | Flash on L-cancel | on / off | on | `training.lcancelFlash` | `desktop_melee_set_lcancel_flash(on)` | now |
@@ -145,6 +145,11 @@ Source: [`MatchTab.swift`](../../desktop-melee/ui/MatchTab.swift).
 Below the rules, a "Time-out" note: when time runs out, the match ends and
 Desktop Melee goes back to idle. At the bottom: "Rule changes apply to the
 next match."
+
+**Time mode:** Stocks 0 makes the match a Time match instead of a Stock
+match: falls do not use stocks and the match ends only when time runs out.
+With Time None (0 minutes) too, nothing ends the match on its own; it runs
+until restarted or stopped from the menu.
 
 **Behaviour notes**
 
@@ -511,7 +516,7 @@ macOS (`defaults read desktop-melee`):
 | `display.screen` | string; `""` = the primary | `""` | Display |
 | `match.stage` | 0 for Dock, 0x120 for Dock Stage, otherwise a listed stage ID | 0 | Match |
 | `training.lcancelFlash` | bool | true | Match |
-| `match.stocks` | int, 1 to 99 | 4 | Match |
+| `match.stocks` | int, 0 to 99; 0 = a Time match | 4 | Match |
 | `match.minutes` | int, 0 to 99; 0 = no limit | 7 | Match |
 | `match.startOnController` | bool | false | Match |
 | `match.pauseKey` | `{key, mods, label}`: a macOS key code and Carbon modifiers | Control-Option-M | Match |

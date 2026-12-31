@@ -871,7 +871,7 @@ void refresh_match() {
     const int minutes = match.time_seconds / 60;
     set_text("stocks-value", std::to_string(match.stocks));
     set_text("minutes-value", minutes == 0 ? "None" : std::to_string(minutes) + ":00");
-    set_class("stocks-minus", "disabled", match.stocks <= 1);
+    set_class("stocks-minus", "disabled", match.stocks <= 0);
     set_class("stocks-plus", "disabled", match.stocks >= 99);
     set_class("minutes-minus", "disabled", minutes <= 0);
     set_class("minutes-plus", "disabled", minutes >= 99);
@@ -919,7 +919,7 @@ bool click_match(const std::string& clicked) {
     }
     int minutes = match.time_seconds / 60;
     if (id == "stocks-minus" || id == "stocks-plus") {
-        if (step_value(match.stocks, id == "stocks-plus" ? 1 : -1, 1, 99)) {
+        if (step_value(match.stocks, id == "stocks-plus" ? 1 : -1, 0, 99)) {
             commit_match();
         }
     } else if (id == "minutes-minus" || id == "minutes-plus") {

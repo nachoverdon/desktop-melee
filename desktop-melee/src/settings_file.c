@@ -163,7 +163,7 @@ static bool parse_entry(DesktopMeleeSettings* s, const char* key, const char* va
     } else if (strcmp(key, "display.screen") == 0) {
         snprintf(s->screen, sizeof s->screen, "%s", value);
     } else if (strcmp(key, "match.stocks") == 0 && parse_long(value, &n)) {
-        s->match.stocks = clamp_int(n, 1, 99);
+        s->match.stocks = clamp_int(n, 0, 99);
     } else if (strcmp(key, "match.minutes") == 0 && parse_long(value, &n)) {
         s->match.time_seconds = clamp_int(n, 0, 99) * 60;
     } else if (strcmp(key, "match.stage") == 0 && parse_long(value, &n)) {

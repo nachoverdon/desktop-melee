@@ -94,6 +94,15 @@ static void test_parse(void) {
     assert(s.timer_mode == DESKTOP_MELEE_TIMER_TOP);
 }
 
+static void test_stocks_zero(void) {
+    DesktopMeleeSettings s;
+    desktop_melee_settings_defaults(&s);
+    assert(desktop_melee_settings_parse(&s, "match.stocks = 0\n") == 1);
+    assert(s.match.stocks == 0);
+    assert(desktop_melee_settings_parse(&s, "match.stocks = -5\n") == 1);
+    assert(s.match.stocks == 0); /* clamped to 0 */
+}
+
 static void test_stage_validation(void) {
     DesktopMeleeSettings s;
     desktop_melee_settings_defaults(&s);
@@ -149,6 +158,7 @@ static void test_round_trip(void) {
 int main(void) {
     test_defaults();
     test_parse();
+    test_stocks_zero();
     test_stage_validation();
     test_round_trip();
     printf("settings_file_test: all passed\n");
