@@ -162,8 +162,8 @@ next match."
   white on a successful L-cancel. CPUs don't flash. You can switch it
   off or on during a match.
 - **Mod disc** accepts one image at a time. Quit and reopen the app to
-  switch discs or return to plain Melee. Stage, Mod disc and Flash on
-  L-cancel are macOS controls.
+  switch discs or return to plain Melee. Flash on L-cancel is a macOS
+  control.
 - `DesktopMeleeMatchSetup` holds the rules and both players. Each tab owns
   only its own fields: it reads the whole setup with
   `desktop_melee_match_setup(&setup)`, changes its fields, and writes the
@@ -585,10 +585,15 @@ window updates the settings, calls the setter and saves the file with
 of range is clamped, and unknown keys are logged and ignored.
 `match.pauseKey` is a portable string such as `ctrl+alt+M`, and
 `disc.verified` is three keys: `disc.verified.path`, `.size` and `.mtime`
-(seconds). `modDisc.path` is read at launch by `desktop_melee_platform_ui_mod_disc`; the
-settings window has no Mod disc control yet (macOS: `desktop-melee/ui/ModDisc.swift`, which
-uses `desktop_melee_mod_disc_check_start` and `desktop_melee_mod_disc_remember`). `desktop-melee/tests/settings_file_test.c` tests the parser and
-writer (`ninja -C build/linux desktop_melee_settings_test`).
+(seconds). `match.stage` stores the Match tab's Stage choice (0 = the Dock).
+The Match tab also has the Mod disc control (`Choose...` and `Off`): it checks
+the picked image with `desktop_melee_mod_disc_check_start`, remembers a pass
+with `desktop_melee_mod_disc_remember`, and saves `modDisc.path` only once it
+passes (`desktop_melee/tests/settings_file_test.c` tests the parser and writer:
+`ninja -C build/linux desktop_melee_settings_test`). `modDisc.path` is read at
+launch by `desktop_melee_platform_ui_mod_disc`; on Windows and Linux a missing
+or empty value means Off (macOS: `desktop-melee/ui/ModDisc.swift`, and the
+`mod-discs` folder default in section 13).
 
 macOS could move to the same file later, leaving UserDefaults for the
 Mac-only keys, but that would be a separate change.

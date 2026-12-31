@@ -66,10 +66,23 @@ body {
     padding: 10dp 14dp;
     border-top: 1dp #ffffff1a;
 }
+#footer #change-disc { margin-left: 16dp; }
 #footer .spacer { flex: 1; }
 .link { font-size: 15dp; color: #ffffff; cursor: pointer; }
 .link:hover { color: #0a84ff; }
 .link.disabled { color: #ebebf54d; cursor: arrow; }
+
+#disc-message {
+    padding: 8dp 14dp;
+    border-top: 1dp #ffffff1a;
+    font-weight: normal;
+    font-size: 13dp;
+    line-height: 1.3;
+    color: #ebebf5cc;
+    background-color: #ffffff0a;
+}
+#disc-message.ok { color: #30d158; }
+#disc-message.bad { color: #ff453a; }
 
 /* ---- Rows: an icon, a name, then the control ---------------------------- */
 
@@ -239,6 +252,57 @@ input.range.disabled sliderprogress { background-color: #ffffff40; }
 .wide-button img { width: 15dp; height: 15dp; margin-right: 6dp; }
 .wide-button:hover { background-color: #ffffff26; }
 .wide-button:active { transform: scale(0.97); }
+.wide-button.disabled { color: #ebebf54d; background-color: #ffffff0a; cursor: arrow; }
+.wide-button.disabled img { image-color: #ebebf54d; }
+.wide-button.disabled:active { transform: none; }
+
+/* The Stage selector in the Rules box. */
+.select {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 2dp 6dp;
+    border-radius: 6dp;
+    font-size: 16dp;
+    cursor: pointer;
+    transition: background-color 0.15s cubic-out;
+}
+.select:hover, .select.open { background-color: #ffffff26; }
+.select span { margin-right: 5dp; }
+.select img { width: 9dp; height: 9dp; image-color: #ebebf599; }
+
+/* The Mod disc control. */
+#mod-disc-actions {
+    display: flex;
+    flex-direction: row;
+    margin-top: 10dp;
+}
+#mod-disc-actions.hidden { display: none; }
+#mod-disc-actions .wide-button { flex: 1; margin-top: 0; padding: 6dp 0; font-size: 15dp; }
+#mod-disc-actions .wide-button + .wide-button { margin-left: 8dp; }
+#mod-disc-locked { margin-top: 10dp; }
+#mod-disc-status { margin-top: 10dp; }
+#mod-disc-status.hidden { display: none; }
+#mod-disc-status .status-row { display: flex; flex-direction: row; align-items: flex-start; }
+#mod-disc-status .status-icon { width: 16dp; height: 16dp; margin: 2dp 10dp 0 0; image-color: #ebebf599; }
+#mod-disc-status .status-text { flex: 1; min-width: 0; }
+#mod-disc-status .status-line { font-size: 14dp; line-height: 1.3; }
+#mod-disc-status .status-detail {
+    margin-top: 2dp;
+    font-family: "Noto Sans";
+    font-size: 12dp;
+    line-height: 1.3;
+    color: #ebebf599;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#mod-disc-status.ok .status-icon { image-color: #30d158; }
+#mod-disc-status.bad .status-icon { image-color: #ff453a; }
+#mod-disc-bar { height: 5dp; margin-top: 8dp; border-radius: 2.5dp; background-color: #ffffff1f; }
+#mod-disc-bar.hidden { display: none; }
+#mod-disc-fill { height: 5dp; min-width: 5dp; width: 0%; border-radius: 2.5dp; background-color: #30d158; }
+#mod-disc-note { margin-top: 10dp; }
 
 /* ---- Players ------------------------------------------------------------ */
 
@@ -412,8 +476,8 @@ input.range.disabled sliderprogress { background-color: #ffffff40; }
 #map-reset { font-size: 13.5dp; }
 .map.open { background-color: #ffffff26; }
 
-/* The target list: a small menu by the target clicked, as macOS's popover. */
-#map-menu {
+/* The target list and stage list: small menus by the control clicked, as macOS's popovers. */
+.menu {
     position: absolute;
     z-index: 10;
     width: 150dp;
@@ -423,8 +487,9 @@ input.range.disabled sliderprogress { background-color: #ffffff40; }
     background-color: #323232;
     box-shadow: #00000080 0 6dp 18dp 0;
 }
-#map-menu.hidden { display: none; }
-#map-menu .item {
+#stage-menu { width: 180dp; }
+.menu.hidden { display: none; }
+.menu .item {
     display: flex;
     flex-direction: row;
     align-items: center;
@@ -433,16 +498,17 @@ input.range.disabled sliderprogress { background-color: #ffffff40; }
     border-radius: 6dp;
     cursor: pointer;
 }
-#map-menu .item:last-child { margin-bottom: 0; }
-#map-menu .item:hover { background-color: #0a84ff; }
-#map-menu .item .name { flex: 1; margin-left: 8dp; font-size: 13.5dp; }
-#map-menu .item .check { width: 10dp; height: 10dp; visibility: hidden; }
-#map-menu .item.current .check { visibility: visible; }
+.menu .item:last-child { margin-bottom: 0; }
+.menu .item:hover { background-color: #0a84ff; }
+.menu .item .name { flex: 1; font-size: 13.5dp; }
+#map-menu .item .name { margin-left: 8dp; }
+.menu .item .check { width: 10dp; height: 10dp; visibility: hidden; }
+.menu .item.current .check { visibility: visible; }
 @keyframes menu-in {
     from { opacity: 0; transform: scale(0.96); }
     to { opacity: 1; transform: scale(1); }
 }
-#map-menu.shown { animation: 0.12s cubic-out menu-in; }
+.menu.shown { animation: 0.12s cubic-out menu-in; }
 #map-target { margin-top: 2dp; }
 
 /* ---- Display ------------------------------------------------------------ */

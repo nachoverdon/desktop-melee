@@ -18,8 +18,9 @@
 #include "desktop_melee_game.h"
 
 typedef struct DesktopMeleeSettings {
-    /* match.stocks, match.minutes (time_seconds = minutes x 60) and, per
-     * player, players.pN.* and controls.pN.port. */
+    /* match.stocks, match.minutes (time_seconds = minutes x 60), match.stage
+     * (0 = the Dock, DESKTOP_MELEE_STAGE_DOCK or a floating stage's StKind) and,
+     * per player, players.pN.* and controls.pN.port. */
     DesktopMeleeMatchSetup match;
     bool tap_jump[2];                           /* controls.pN.tapjump */
     int button_map[2][DESKTOP_MELEE_BTN_COUNT]; /* controls.pN.map, 0..7 */

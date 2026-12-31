@@ -49,6 +49,7 @@ static void test_defaults(void) {
     desktop_melee_settings_defaults(&s);
     assert(s.match.stocks == 4);
     assert(s.match.time_seconds == 7 * 60);
+    assert(s.match.stage == 0);
     assert(s.match.players[0].ckind == 2 && s.match.players[1].ckind == 2);
     assert(s.match.players[0].costume == 0 && s.match.players[1].costume == 1);
     assert(s.match.players[0].port == 0 && s.match.players[1].port == 1);
@@ -75,11 +76,12 @@ static void test_parse(void) {
                                                       "display.screen = DELL U2720Q\n"
                                                       "match.minutes = 0\n"
                                                       "match.stocks = 500\n" /* clamped to 99 */
+                                                      "match.stage = 288\n"  /* Dock Stage */
                                                       "display.size = 10\n"  /* clamped to 50 */
                                                       "display.timer = sideways\n" /* ignored */
                                                       "unknown.key = 1\n"          /* ignored */
                                                       "no equals sign\n");
-    assert(keys == 9);
+    assert(keys == 10);
     assert(s.match.players[1].cpu == 1 && s.match.players[1].cpu_level == 3);
     assert(s.match.players[0].ckind == 9);
     assert(s.button_map[0][DESKTOP_MELEE_BTN_Z] == DESKTOP_MELEE_BTN_X);
@@ -87,8 +89,19 @@ static void test_parse(void) {
     assert(strcmp(s.screen, "DELL U2720Q") == 0);
     assert(s.match.time_seconds == 0);
     assert(s.match.stocks == 99);
+    assert(s.match.stage == DESKTOP_MELEE_STAGE_DOCK);
     assert(s.fighter_size == 50.0f);
     assert(s.timer_mode == DESKTOP_MELEE_TIMER_TOP);
+}
+
+static void test_stage_validation(void) {
+    DesktopMeleeSettings s;
+    desktop_melee_settings_defaults(&s);
+    s.match.stage = 0x20;
+    assert(desktop_melee_settings_parse(&s, "match.stage = 999\n") == 1);
+    assert(s.match.stage == 0); /* an unknown stage falls back to the Dock */
+    assert(desktop_melee_settings_parse(&s, "match.stage = 2\n") == 1);
+    assert(s.match.stage == 0x02); /* Fountain of Dreams */
 }
 
 static void test_round_trip(void) {
@@ -99,6 +112,7 @@ static void test_round_trip(void) {
     a.match.players[1].port = 3;
     a.tap_jump[1] = false;
     a.button_map[1][DESKTOP_MELEE_BTN_L] = DESKTOP_MELEE_BTN_NONE;
+    a.match.stage = 0x1F;
     a.fighter_size = 150.0f;
     a.shake = false;
     a.timer_mode = DESKTOP_MELEE_TIMER_HIDDEN;
@@ -135,6 +149,7 @@ static void test_round_trip(void) {
 int main(void) {
     test_defaults();
     test_parse();
+    test_stage_validation();
     test_round_trip();
     printf("settings_file_test: all passed\n");
     return 0;

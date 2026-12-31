@@ -66,6 +66,13 @@ static bool parse_bool(const char* value, bool* out) {
     return false;
 }
 
+/* The Match tab's stages (ui-guide.md section 4): the Dock, Dock Stage, and the six
+ * floating stages' StKinds. */
+static bool valid_stage(int stage) {
+    return stage == 0 || stage == DESKTOP_MELEE_STAGE_DOCK || stage == 0x1F || stage == 0x20 ||
+           stage == 0x1C || stage == 0x08 || stage == 0x02 || stage == 0x03;
+}
+
 /* "players.p1.ckind" -> player 0 and "ckind" after prefix "players.p". */
 static bool player_key(const char* key, const char* prefix, int* player, const char** field) {
     const size_t n = strlen(prefix);
@@ -159,6 +166,8 @@ static bool parse_entry(DesktopMeleeSettings* s, const char* key, const char* va
         s->match.stocks = clamp_int(n, 1, 99);
     } else if (strcmp(key, "match.minutes") == 0 && parse_long(value, &n)) {
         s->match.time_seconds = clamp_int(n, 0, 99) * 60;
+    } else if (strcmp(key, "match.stage") == 0 && parse_long(value, &n)) {
+        s->match.stage = valid_stage(n) ? (int)n : 0;
     } else if (strcmp(key, "match.startOnController") == 0 && parse_bool(value, &b)) {
         s->start_on_controller = b;
     } else if (strcmp(key, "match.pauseKey") == 0) {
@@ -270,6 +279,7 @@ size_t desktop_melee_settings_format(const DesktopMeleeSettings* s, char* out, s
     EMIT("display.screen = %s\n", s->screen);
     EMIT("match.stocks = %d\n", s->match.stocks);
     EMIT("match.minutes = %d\n", s->match.time_seconds / 60);
+    EMIT("match.stage = %d\n", s->match.stage);
     EMIT("match.startOnController = %s\n", bool_text(s->start_on_controller));
     EMIT("match.pauseKey = %s\n", s->pause_key);
     EMIT("sound.menu = %s\n", bool_text(s->menu_sounds));

@@ -2467,3 +2467,9 @@ extern "C" void pc_prefs_save(void) {
 extern "C" const char* pc_prefs_get_disc(void) {
     return prefs.disc.c_str();
 }
+
+/* desktop-melee: the settings window's Change ISO control saves the disc to
+ * boot next time. Call pc_prefs_save() after this to write launcher.cfg. */
+extern "C" void pc_prefs_set_disc(const char* path) {
+    prefs.disc = path != nullptr ? path : "";
+}

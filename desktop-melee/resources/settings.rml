@@ -51,6 +51,10 @@
                     <div id="minutes-plus" class="step"><img src="icons/plus.png" /></div>
                 </div>
                 <div class="row">
+                    <img class="icon" src="icons/flag.checkered.png" /><span class="name">Stage</span>
+                    <div id="stage-select" class="select"><span id="stage-value">Dock</span><img src="icons/chevron.up.chevron.down.png" /></div>
+                </div>
+                <div class="row">
                     <img class="icon" src="icons/shippingbox.png" /><span class="name">Items</span>
                     <span class="state">Off</span>
                 </div>
@@ -71,6 +75,30 @@
                     <div id="start-on-controller" class="toggle"><div class="knob"></div></div>
                 </div>
                 <p class="note">Press Start on any controller to start a match with this setup.</p>
+            </div>
+
+            <p class="label">Mod disc</p>
+            <div class="box">
+                <div class="row">
+                    <img class="icon" src="icons/opticaldisc.png" /><span class="name">Mod disc</span>
+                    <span id="mod-disc-value" class="state">Off</span>
+                </div>
+                <p id="mod-disc-locked" class="note hidden">Set by DESKTOP_MELEE_MOD_DISC in the environment.</p>
+                <div id="mod-disc-actions">
+                    <div id="mod-disc-choose" class="wide-button"><img src="icons/opticaldisc.png" /><span>Choose...</span></div>
+                    <div id="mod-disc-off" class="wide-button"><img src="icons/xmark.png" /><span>Off</span></div>
+                </div>
+                <div id="mod-disc-status" class="hidden">
+                    <div class="status-row">
+                        <img id="mod-disc-status-icon" class="status-icon" src="icons/opticaldisc.png" />
+                        <div class="status-text">
+                            <p id="mod-disc-status-title" class="status-line"></p>
+                            <p id="mod-disc-status-detail" class="status-detail"></p>
+                        </div>
+                    </div>
+                    <div id="mod-disc-bar" class="hidden"><div id="mod-disc-fill"></div></div>
+                </div>
+                <p id="mod-disc-note" class="note"></p>
             </div>
             <p id="match-note" class="note faint">Rule changes apply to the next match.</p>
         </div>
@@ -231,12 +259,15 @@
         </div>
     </div>
 
+    <div id="disc-message" class="hidden"></div>
     <div id="footer">
         <div id="how-to-play" class="link">How to play</div>
+        <div id="change-disc" class="link">Change ISO...</div>
         <span class="spacer"></span>
         <div id="quit" class="link">Quit</div>
     </div>
-    <!-- The button map's target list, put by the clicked target. -->
-    <div id="map-menu" class="hidden"></div>
+    <!-- The button map's target list and the stage list, put by the clicked control. -->
+    <div id="map-menu" class="menu hidden"></div>
+    <div id="stage-menu" class="menu hidden"></div>
 </body>
 </rml>

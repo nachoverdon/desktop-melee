@@ -31,10 +31,10 @@ on macOS and hasn't been compared side by side with a console.
 with `desktop-melee/package.sh`. Don't share the built app.
 
 **Bring your own discs.** You need an unmodified Melee USA 1.02 disc image.
-For extra fighters on macOS, choose a supported mod image in **Match → Mod disc** and restart
+For extra fighters, choose a supported mod image in **Match → Mod disc** and restart
 the app. ACE has all 32 extra fighters. Akaneia has seven of them.
 The app checks the image size and SHA-1 and caches a successful check by
-path, size and modification time. Without a saved choice, it tries the first
+path, size and modification time. On macOS, without a saved choice, it tries the first
 image in `~/Library/Application Support/Desktop Melee/mod-discs/`, preferring
 filenames starting with ACE. Select **Off** and restart to play plain Melee.
 

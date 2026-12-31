@@ -9,6 +9,10 @@ void pc_prefs_get_audio(float* volume, float* music, float* sfx, bool* mute, boo
 void pc_prefs_set_audio(float volume, float music, float sfx, bool mute, bool reverb);
 void pc_prefs_save(void);
 
+/* The disc image saved for the next launch (src/pc/launcher.cpp): the
+ * settings window's Change ISO control. Call pc_prefs_save() to write it. */
+void pc_prefs_set_disc(const char* path);
+
 /* The disc check (desktop-melee/src/disc_check.cpp). */
 #include "../../src/disc_check.h"
 

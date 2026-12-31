@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -78,6 +80,31 @@ bool s_last_hidden = false;
 bool s_emblem_shown = false;
 bool s_how_to_play = false; /* clicked: opened on the next frame */
 int s_menu_button = -1;     /* the button whose target list is open */
+
+/* Change ISO (the footer's button) and Mod disc (the Match tab): the file
+ * dialog answers on any thread, and the selected image is verified on a
+ * background thread. */
+enum class FileDialogKind { none, iso, mod_disc };
+std::mutex s_disc_dialog_mutex;
+bool s_disc_dialog_answered = false;
+std::string s_disc_dialog_path;
+bool s_disc_dialog_open = false;
+FileDialogKind s_disc_dialog_kind = FileDialogKind::none;
+DesktopMeleeDiscCheck* s_disc_check = nullptr;
+std::string s_disc_check_path;
+
+/* The Mod disc control's state: the saved path is settings().mod_disc_path;
+ * the release is cached here for the exact path that passed. */
+enum class ModDiscActivity { none, checking, refused };
+ModDiscActivity s_mod_activity = ModDiscActivity::none;
+DesktopMeleeDiscCheck* s_mod_check = nullptr;
+std::string s_mod_check_path;
+std::string s_mod_file;
+std::string s_mod_release;
+std::string s_mod_release_path;
+std::string s_mod_refusal;
+int s_mod_percent = 0;
+bool s_stage_menu_open = false;
 
 DesktopMeleeSettings& settings() {
     return *desktop_melee_settings();
@@ -164,6 +191,450 @@ bool starts_with(const std::string& text, const char* prefix) {
 /* "port-3" -> 3 after prefix "port-". */
 int id_number(const std::string& id, const char* prefix) {
     return std::atoi(id.c_str() + std::strlen(prefix));
+}
+
+/* ---- changing the disc image -------------------------------------------- */
+
+std::string file_name(const std::string& path) {
+    const size_t slash = path.find_last_of("/\\");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+void show_disc_message(const std::string& text, const char* tone) {
+    set_text("disc-message", text);
+    set_class("disc-message", "hidden", text.empty());
+    set_class("disc-message", "ok", std::strcmp(tone, "ok") == 0);
+    set_class("disc-message", "bad", std::strcmp(tone, "bad") == 0);
+}
+
+void stop_disc_check() {
+    if (s_disc_check != nullptr) {
+        desktop_melee_disc_check_free(s_disc_check);
+        s_disc_check = nullptr;
+    }
+    s_disc_check_path.clear();
+}
+
+bool disc_remembered(const std::string& path) {
+    SDL_PathInfo info;
+    const DesktopMeleeSettings& s = settings();
+    return s.disc_path[0] != '\0' && path == s.disc_path && SDL_GetPathInfo(path.c_str(), &info) &&
+           info.type == SDL_PATHTYPE_FILE && static_cast<long long>(info.size) == s.disc_size &&
+           static_cast<long long>(info.modify_time / 1000000000) == s.disc_mtime;
+}
+
+/* Saves a verified image as the next launch's disc, in both settings.cfg
+ * (the verified check) and launcher.cfg (the path melee-pc boots). */
+bool commit_disc_path(const std::string& path) {
+    DesktopMeleeSettings& s = settings();
+    SDL_PathInfo info;
+    if (path.size() >= sizeof s.disc_path || !SDL_GetPathInfo(path.c_str(), &info) ||
+        info.type != SDL_PATHTYPE_FILE)
+    {
+        show_disc_message("That file can't be used. Choose a Melee disc image.", "bad");
+        return false;
+    }
+    const long long size = static_cast<long long>(info.size);
+    const long long mtime = static_cast<long long>(info.modify_time / 1000000000);
+    const bool changed = path != s.disc_path || size != s.disc_size || mtime != s.disc_mtime;
+    snprintf(s.disc_path, sizeof s.disc_path, "%s", path.c_str());
+    s.disc_size = size;
+    s.disc_mtime = mtime;
+    s.onboarding_done = true;
+    if (!desktop_melee_settings_save()) {
+        show_disc_message("Could not save the new disc location.", "bad");
+        return false;
+    }
+    pc_prefs_set_disc(path.c_str());
+    pc_prefs_save();
+    if (changed) {
+        show_disc_message(
+            "Disc changed to " + file_name(path) + ". Restart Desktop Melee to use it.", "ok");
+    } else {
+        show_disc_message("Disc is already set to " + file_name(path) + ".", "ok");
+    }
+    return true;
+}
+
+void start_disc_change(const std::string& path) {
+    stop_disc_check();
+    if (path.empty()) {
+        return;
+    }
+    if (disc_remembered(path)) {
+        if (commit_disc_path(path)) {
+            play_sound(SOUND_CONFIRM);
+        } else {
+            play_sound(SOUND_DENIED);
+        }
+        return;
+    }
+    s_disc_check_path = path;
+    s_disc_check = desktop_melee_disc_check_start(path.c_str());
+    set_class("change-disc", "disabled", true);
+    show_disc_message("Checking " + file_name(path) + "... 0%", "");
+}
+
+void SDLCALL on_change_disc_chosen(void*, const char* const* files, int) {
+    std::lock_guard lock{s_disc_dialog_mutex};
+    s_disc_dialog_path = files != nullptr && files[0] != nullptr ? files[0] : "";
+    s_disc_dialog_answered = true;
+}
+
+void start_file_dialog(
+    FileDialogKind kind, const SDL_DialogFileFilter* filters, const std::string& location) {
+    {
+        std::lock_guard lock{s_disc_dialog_mutex};
+        s_disc_dialog_answered = false;
+        s_disc_dialog_path.clear();
+    }
+    s_disc_dialog_open = true;
+    s_disc_dialog_kind = kind;
+    SDL_ShowOpenFileDialog(on_change_disc_chosen, nullptr, nullptr, filters, 1,
+        location.empty() ? nullptr : location.c_str(), false);
+}
+
+std::string parent_directory(const std::string& path) {
+    if (path.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    const std::filesystem::path parent = std::filesystem::path(path).parent_path();
+    return !parent.empty() && std::filesystem::is_directory(parent, ec) ? parent.string() : "";
+}
+
+std::string mod_discs_folder() {
+    char* pref = SDL_GetPrefPath(NULL, "Desktop Melee");
+    if (pref == nullptr) {
+        return {};
+    }
+    std::error_code ec;
+    const std::filesystem::path folder = std::filesystem::path(pref) / "mod-discs";
+    SDL_free(pref);
+    return std::filesystem::is_directory(folder, ec) ? folder.string() : "";
+}
+
+std::string downloads_folder() {
+    const char* downloads = SDL_GetUserFolder(SDL_FOLDER_DOWNLOADS);
+    return downloads != nullptr ? downloads : "";
+}
+
+void choose_new_disc() {
+    if (s_disc_dialog_open || s_disc_check != nullptr) {
+        return;
+    }
+    static const SDL_DialogFileFilter filters[] = {{"Melee disc image", "iso;gcm;ciso;rvz"}};
+    std::string location = parent_directory(settings().disc_path);
+    if (location.empty()) {
+        location = downloads_folder();
+    }
+    start_file_dialog(FileDialogKind::iso, filters, location);
+    set_class("change-disc", "disabled", true);
+    show_disc_message("", "");
+}
+
+void choose_mod_disc() {
+    if (s_disc_dialog_open) {
+        return;
+    }
+    static const SDL_DialogFileFilter filters[] = {{"Mod disc image", "iso;gcm;ciso;rvz"}};
+    std::string location = parent_directory(settings().mod_disc_path);
+    if (location.empty()) {
+        location = mod_discs_folder();
+    }
+    if (location.empty()) {
+        location = downloads_folder();
+    }
+    start_file_dialog(FileDialogKind::mod_disc, filters, location);
+    set_class("mod-disc-choose", "disabled", true);
+}
+
+/* ---- the Mod disc control ----------------------------------------------- */
+
+bool mod_disc_locked() {
+    return std::getenv("DESKTOP_MELEE_MOD_DISC") != nullptr;
+}
+
+std::string mod_disc_release() {
+    return !s_mod_release.empty() && settings().mod_disc_path == s_mod_release_path ?
+               s_mod_release :
+               "";
+}
+
+std::string running_mod_disc() {
+    const char* release = desktop_melee_mod_disc();
+    return release != nullptr ? release : "";
+}
+
+void stop_mod_check() {
+    if (s_mod_check != nullptr) {
+        desktop_melee_disc_check_free(s_mod_check);
+        s_mod_check = nullptr;
+    }
+    s_mod_check_path.clear();
+}
+
+std::string mod_disc_refusal_reason(DesktopMeleeDiscState state, const std::string& file) {
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(file.c_str(), &info) || info.type != SDL_PATHTYPE_FILE) {
+        return "This file is missing or was moved.";
+    }
+    switch (state) {
+    case DESKTOP_MELEE_DISC_REJECTED:
+        return "This file isn't a Melee USA disc image.";
+    case DESKTOP_MELEE_DISC_MODIFIED:
+        return "This disc isn't Akaneia 1.0.1 or ACE 2.0.1, or it is a modified or bad copy.";
+    default:
+        return "This file could not be read.";
+    }
+}
+
+void refresh_mod_disc() {
+    const bool locked = mod_disc_locked();
+    const std::string saved = settings().mod_disc_path;
+    const std::string release = mod_disc_release();
+    const std::string running = running_mod_disc();
+
+    std::string value;
+    if (locked) {
+        value = running.empty() ? "Off" : running;
+    } else if (!release.empty()) {
+        value = release;
+    } else {
+        value = saved.empty() ? "Off" : "Checking";
+    }
+    set_text("mod-disc-value", value);
+    set_class("mod-disc-locked", "hidden", !locked);
+    set_class("mod-disc-actions", "hidden", locked);
+    set_class("mod-disc-choose", "disabled",
+        s_disc_dialog_open && s_disc_dialog_kind == FileDialogKind::mod_disc);
+    set_class("mod-disc-off", "disabled", saved.empty() && s_mod_activity == ModDiscActivity::none);
+
+    const bool show_status = !locked && (s_mod_activity != ModDiscActivity::none ||
+                                            (!release.empty() && !saved.empty()));
+    set_class("mod-disc-status", "hidden", !show_status);
+    set_class("mod-disc-status", "checking", s_mod_activity == ModDiscActivity::checking);
+    set_class("mod-disc-status", "ok", s_mod_activity == ModDiscActivity::none && !release.empty());
+    set_class("mod-disc-status", "bad", s_mod_activity == ModDiscActivity::refused);
+    if (s_mod_activity == ModDiscActivity::checking) {
+        set_attribute("mod-disc-status-icon", "src", "icons/opticaldisc.png");
+        set_text(
+            "mod-disc-status-title", "Checking the disc... " + std::to_string(s_mod_percent) + "%");
+        set_text("mod-disc-status-detail", file_name(s_mod_file));
+        set_class("mod-disc-bar", "hidden", false);
+        if (Rml::Element* fill = element("mod-disc-fill")) {
+            fill->SetProperty("width", std::to_string(s_mod_percent) + "%");
+        }
+    } else if (s_mod_activity == ModDiscActivity::refused) {
+        set_attribute("mod-disc-status-icon", "src", "icons/xmark.octagon.fill.png");
+        set_text("mod-disc-status-title", s_mod_refusal);
+        set_text("mod-disc-status-detail", file_name(s_mod_file));
+        set_class("mod-disc-bar", "hidden", true);
+    } else if (!release.empty()) {
+        set_attribute("mod-disc-status-icon", "src", "icons/checkmark.circle.fill.png");
+        set_text("mod-disc-status-title", release + " \xc2\xb7 verified");
+        set_text("mod-disc-status-detail", file_name(saved));
+        set_class("mod-disc-bar", "hidden", true);
+    }
+
+    std::string note;
+    bool show_note = false;
+    if (!locked) {
+        if (s_mod_activity == ModDiscActivity::checking) {
+            show_note = false;
+        } else if (release != running) {
+            note = !release.empty() ?
+                       release + " plays the next time Desktop Melee starts: quit and "
+                                 "open it again." :
+                       "The 1.02 disc plays the next time Desktop Melee starts: "
+                       "quit and open it again.";
+            show_note = true;
+        } else if (s_mod_activity == ModDiscActivity::none) {
+            note = !running.empty() ?
+                       "Playing " + running + ": its fighters are in the Players tab." :
+                       "Akaneia 1.0.1 and ACE 2.0.1 add fighters. Choose the mod's disc image, "
+                       "built from your 1.02 disc with the mod's own patch.";
+            show_note = true;
+        }
+    }
+    set_text("mod-disc-note", note);
+    set_class("mod-disc-note", "hidden", !show_note);
+}
+
+void start_mod_disc_check(const std::string& path) {
+    stop_mod_check();
+    s_mod_activity = ModDiscActivity::checking;
+    s_mod_percent = 0;
+    s_mod_file = path;
+    s_mod_refusal.clear();
+    s_mod_check_path = path;
+    s_mod_check = desktop_melee_mod_disc_check_start(path.c_str());
+}
+
+void start_mod_disc_change(const std::string& path) {
+    if (path.empty()) {
+        return;
+    }
+    if (path.size() >= sizeof settings().mod_disc_path) {
+        stop_mod_check();
+        s_mod_activity = ModDiscActivity::refused;
+        s_mod_file = path;
+        s_mod_refusal = "This file's path is too long to save.";
+        refresh_mod_disc();
+        return;
+    }
+    stop_mod_check();
+    s_mod_activity = ModDiscActivity::none;
+    s_mod_refusal.clear();
+    if (const char* remembered = desktop_melee_mod_disc_remembered(path.c_str())) {
+        snprintf(settings().mod_disc_path, sizeof settings().mod_disc_path, "%s", path.c_str());
+        desktop_melee_settings_save();
+        s_mod_release = remembered;
+        s_mod_release_path = path;
+        refresh_mod_disc();
+        return;
+    }
+    start_mod_disc_check(path);
+    refresh_mod_disc();
+}
+
+/* Keeps the control in step with the saved setting: a path that passed the
+ * check before is remembered, else it is checked again for the UI. */
+void sync_mod_disc() {
+    if (mod_disc_locked()) {
+        stop_mod_check();
+        s_mod_activity = ModDiscActivity::none;
+        return;
+    }
+    const std::string path = settings().mod_disc_path;
+    if (path.empty()) {
+        if (!s_mod_release_path.empty()) {
+            s_mod_release.clear();
+            s_mod_release_path.clear();
+        }
+        return;
+    }
+    if (!mod_disc_release().empty() || s_mod_activity == ModDiscActivity::checking) {
+        return;
+    }
+    if (s_mod_activity == ModDiscActivity::refused && s_mod_file == path) {
+        return;
+    }
+    if (const char* remembered = desktop_melee_mod_disc_remembered(path.c_str())) {
+        s_mod_release = remembered;
+        s_mod_release_path = path;
+        s_mod_activity = ModDiscActivity::none;
+        s_mod_refusal.clear();
+        return;
+    }
+    start_mod_disc_check(path);
+}
+
+void poll_mod_disc() {
+    if (s_mod_check == nullptr) {
+        return;
+    }
+    int percent = 0;
+    char message[256] = "";
+    const DesktopMeleeDiscState state =
+        desktop_melee_disc_check_poll(s_mod_check, &percent, message, (int)sizeof message);
+    if (state == DESKTOP_MELEE_DISC_CHECKING) {
+        if (percent != s_mod_percent) {
+            s_mod_percent = percent;
+            refresh_mod_disc();
+        }
+        return;
+    }
+    const std::string path = s_mod_check_path;
+    stop_mod_check();
+    if (s_mod_activity != ModDiscActivity::checking) {
+        return;
+    }
+    if (state == DESKTOP_MELEE_DISC_VERIFIED) {
+        const char* release = desktop_melee_mod_disc_release(message);
+        if (release != nullptr && path.size() < sizeof settings().mod_disc_path) {
+            SDL_Log("desktop-melee: mod disc %s (checked: %s)", path.c_str(), release);
+            desktop_melee_mod_disc_remember(path.c_str(), message);
+            snprintf(settings().mod_disc_path, sizeof settings().mod_disc_path, "%s", path.c_str());
+            desktop_melee_settings_save();
+            s_mod_release = release;
+            s_mod_release_path = path;
+            s_mod_activity = ModDiscActivity::none;
+            s_mod_refusal.clear();
+            refresh_mod_disc();
+            return;
+        }
+    }
+    const std::string reason = mod_disc_refusal_reason(state, path);
+    SDL_Log("desktop-melee: mod disc %s (refused: %s)", path.c_str(),
+        message[0] != '\0' ? message : reason.c_str());
+    if (path == settings().mod_disc_path) {
+        settings().mod_disc_path[0] = '\0';
+        desktop_melee_settings_save();
+        s_mod_release.clear();
+        s_mod_release_path.clear();
+    }
+    s_mod_activity = ModDiscActivity::refused;
+    s_mod_file = path;
+    s_mod_refusal = reason;
+    refresh_mod_disc();
+}
+
+void poll_disc_change() {
+    std::string chosen;
+    bool answered = false;
+    {
+        std::lock_guard lock{s_disc_dialog_mutex};
+        if (s_disc_dialog_answered) {
+            answered = true;
+            s_disc_dialog_answered = false;
+            chosen.swap(s_disc_dialog_path);
+        }
+    }
+    if (answered) {
+        s_disc_dialog_open = false;
+        const FileDialogKind kind = s_disc_dialog_kind;
+        s_disc_dialog_kind = FileDialogKind::none;
+        if (kind == FileDialogKind::iso) {
+            set_class("change-disc", "disabled", false);
+            if (!chosen.empty()) {
+                start_disc_change(chosen);
+            }
+        } else if (kind == FileDialogKind::mod_disc) {
+            set_class("mod-disc-choose", "disabled", false);
+            if (!chosen.empty()) {
+                start_mod_disc_change(chosen);
+            } else {
+                refresh_mod_disc();
+            }
+        }
+    }
+    if (s_disc_check == nullptr) {
+        return;
+    }
+    int percent = 0;
+    char message[256] = "";
+    const DesktopMeleeDiscState state =
+        desktop_melee_disc_check_poll(s_disc_check, &percent, message, (int)sizeof message);
+    if (state == DESKTOP_MELEE_DISC_CHECKING) {
+        show_disc_message(
+            "Checking " + file_name(s_disc_check_path) + "... " + std::to_string(percent) + "%",
+            "");
+        return;
+    }
+    const std::string path = s_disc_check_path;
+    stop_disc_check();
+    set_class("change-disc", "disabled", false);
+    if (state == DESKTOP_MELEE_DISC_VERIFIED) {
+        if (commit_disc_path(path)) {
+            play_sound(SOUND_CONFIRM);
+        } else {
+            play_sound(SOUND_DENIED);
+        }
+    } else {
+        play_sound(SOUND_DENIED);
+        show_disc_message(message[0] != '\0' ? message : "This disc can't be used.", "bad");
+    }
 }
 
 /* ---- saving ------------------------------------------------------------- */
@@ -314,6 +785,87 @@ void refresh_pause_key() {
     set_class("pause-key", "hidden", s_pause_key.empty());
 }
 
+/* The Match tab's stages: the Dock (0), Dock Stage and the six floating stages'
+ * StKinds (MatchTab.swift's Stage.all). */
+struct StageOption {
+    int kind;
+    const char* name;
+};
+constexpr StageOption kStages[] = {
+    {0, "Dock"},
+    {DESKTOP_MELEE_STAGE_DOCK, "Dock Stage"},
+    {0x1F, "Battlefield"},
+    {0x20, "Final Destination"},
+    {0x1C, "Dream Land"},
+    {0x08, "Yoshi's Story"},
+    {0x02, "Fountain of Dreams"},
+    {0x03, "Pokémon Stadium"},
+};
+constexpr int kStageCount = static_cast<int>(sizeof(kStages) / sizeof(kStages[0]));
+
+const char* stage_name(int kind) {
+    for (const StageOption& stage : kStages) {
+        if (stage.kind == kind) {
+            return stage.name;
+        }
+    }
+    return kStages[0].name;
+}
+
+void close_map_menu();
+
+void close_stage_menu() {
+    s_stage_menu_open = false;
+    set_class("stage-select", "open", false);
+    set_class("stage-menu", "hidden", true);
+    set_class("stage-menu", "shown", false);
+}
+
+/* Positions a menu under its control, or over it when the window's bottom is
+ * too close, and inside the window's sides. */
+void place_menu(Rml::Element* menu, Rml::Element* anchor) {
+    if (menu == nullptr || anchor == nullptr || s_document == nullptr) {
+        return;
+    }
+    menu->SetClass("hidden", false);
+    s_document->UpdateDocument(); /* lays the menu out, to measure it */
+    const Rml::Vector2f at = anchor->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f size = anchor->GetBox().GetSize(Rml::BoxArea::Border);
+    const Rml::Vector2f menu_size = menu->GetBox().GetSize(Rml::BoxArea::Border);
+    const Rml::Vector2f window = s_document->GetBox().GetSize(Rml::BoxArea::Border);
+    const float gap = 4.f;
+    float top = at.y + size.y + gap;
+    if (top + menu_size.y > window.y - gap) {
+        top = std::max(gap, at.y - menu_size.y - gap);
+    }
+    const float left = std::clamp(at.x, gap, std::max(gap, window.x - menu_size.x - gap));
+    menu->SetProperty("left", std::to_string(left) + "px");
+    menu->SetProperty("top", std::to_string(top) + "px");
+    menu->SetClass("shown", true);
+}
+
+void open_stage_menu() {
+    Rml::Element* anchor = element("stage-select");
+    Rml::Element* menu = element("stage-menu");
+    if (anchor == nullptr || menu == nullptr || s_document == nullptr) {
+        return;
+    }
+    close_map_menu();
+    close_stage_menu();
+    s_stage_menu_open = true;
+    anchor->SetClass("open", true);
+    const int current = settings().match.stage;
+    std::string items;
+    for (int i = 0; i < kStageCount; i++) {
+        items += "<div id=\"stage-pick-" + std::to_string(i) + "\" class=\"item" +
+                 (kStages[i].kind == current ? " current" : "") + "\"><span class=\"name\">" +
+                 Rml::StringUtilities::EncodeRml(kStages[i].name) +
+                 "</span><img class=\"check\" src=\"icons/checkmark.png\"/></div>";
+    }
+    menu->SetInnerRML(items);
+    place_menu(menu, anchor);
+}
+
 void refresh_match() {
     const DesktopMeleeMatchSetup& match = settings().match;
     const int minutes = match.time_seconds / 60;
@@ -323,6 +875,7 @@ void refresh_match() {
     set_class("stocks-plus", "disabled", match.stocks >= 99);
     set_class("minutes-minus", "disabled", minutes <= 0);
     set_class("minutes-plus", "disabled", minutes >= 99);
+    set_text("stage-value", stage_name(match.stage));
 
     set_toggle("start-on-controller", settings().start_on_controller);
 
@@ -336,6 +889,8 @@ void refresh_match() {
     set_text("pause-hide-label", hidden ? "Show" : "Pause and hide");
     set_attribute("pause-hide-icon", "src", hidden ? "icons/eye.png" : "icons/eye.slash.png");
     refresh_pause_key();
+    sync_mod_disc();
+    refresh_mod_disc();
 }
 
 /* Steps a value within [lo, hi]; the denied sound at the ends. */
@@ -359,6 +914,9 @@ bool click_match(const std::string& clicked) {
             id = button;
         }
     }
+    if (id == "stage-value") {
+        id = "stage-select";
+    }
     int minutes = match.time_seconds / 60;
     if (id == "stocks-minus" || id == "stocks-plus") {
         if (step_value(match.stocks, id == "stocks-plus" ? 1 : -1, 1, 99)) {
@@ -368,6 +926,22 @@ bool click_match(const std::string& clicked) {
         if (step_value(minutes, id == "minutes-plus" ? 1 : -1, 0, 99)) {
             match.time_seconds = minutes * 60;
             commit_match();
+        }
+    } else if (id == "stage-select") {
+        if (s_stage_menu_open) {
+            close_stage_menu();
+            play_sound(SOUND_BACK);
+        } else {
+            open_stage_menu();
+            play_sound(SOUND_MOVE);
+        }
+    } else if (starts_with(id, "stage-pick-")) {
+        const int index = id_number(id, "stage-pick-");
+        close_stage_menu();
+        if (index >= 0 && index < kStageCount && match.stage != kStages[index].kind) {
+            match.stage = kStages[index].kind;
+            commit_match();
+            play_sound(SOUND_CONFIRM);
         }
     } else if (id == "match-start") {
         play_sound(SOUND_CONFIRM);
@@ -384,6 +958,30 @@ bool click_match(const std::string& clicked) {
         desktop_melee_set_start_starts_match(settings().start_on_controller);
         play_sound(SOUND_CONFIRM);
         desktop_melee_settings_save();
+    } else if (id == "mod-disc-choose") {
+        if (mod_disc_locked() ||
+            (s_disc_dialog_open && s_disc_dialog_kind == FileDialogKind::mod_disc))
+        {
+            play_sound(SOUND_DENIED);
+        } else {
+            play_sound(SOUND_CONFIRM);
+            choose_mod_disc();
+        }
+    } else if (id == "mod-disc-off") {
+        if (mod_disc_locked() ||
+            (settings().mod_disc_path[0] == '\0' && s_mod_activity == ModDiscActivity::none))
+        {
+            play_sound(SOUND_DENIED);
+        } else {
+            play_sound(SOUND_BACK);
+            stop_mod_check();
+            settings().mod_disc_path[0] = '\0';
+            desktop_melee_settings_save();
+            s_mod_release.clear();
+            s_mod_release_path.clear();
+            s_mod_activity = ModDiscActivity::none;
+            s_mod_refusal.clear();
+        }
     } else {
         return false;
     }
@@ -672,6 +1270,7 @@ void open_map_menu(int button) {
         return;
     }
     close_map_menu();
+    close_stage_menu();
     s_menu_button = button;
     anchor->SetClass("open", true);
     const int current = settings().button_map[s_control_player][button];
@@ -684,22 +1283,7 @@ void open_map_menu(int button) {
                  "</span><img class=\"check\" src=\"icons/checkmark.png\"/></div>";
     }
     menu->SetInnerRML(items);
-    menu->SetClass("hidden", false);
-    s_document->UpdateDocument(); /* lays the menu out, to measure it */
-
-    const Rml::Vector2f at = anchor->GetAbsoluteOffset(Rml::BoxArea::Border);
-    const Rml::Vector2f size = anchor->GetBox().GetSize(Rml::BoxArea::Border);
-    const Rml::Vector2f menu_size = menu->GetBox().GetSize(Rml::BoxArea::Border);
-    const Rml::Vector2f window = s_document->GetBox().GetSize(Rml::BoxArea::Border);
-    const float gap = 4.f;
-    float top = at.y + size.y + gap;
-    if (top + menu_size.y > window.y - gap) {
-        top = std::max(gap, at.y - menu_size.y - gap);
-    }
-    const float left = std::clamp(at.x, gap, std::max(gap, window.x - menu_size.x - gap));
-    menu->SetProperty("left", std::to_string(left) + "px");
-    menu->SetProperty("top", std::to_string(top) + "px");
-    menu->SetClass("shown", true);
+    place_menu(menu, anchor);
 }
 
 bool click_controls(const std::string& id) {
@@ -1034,25 +1618,37 @@ public:
             return;
         }
         if (event.GetId() == Rml::EventId::Scroll) {
-            close_map_menu(); /* it would stay put while the page moves */
+            close_map_menu(); /* they would stay put while the page moves */
+            close_stage_menu();
             return;
         }
         if (event.GetId() == Rml::EventId::Keydown) {
             if (event.GetParameter<int>("key_identifier", 0) == Rml::Input::KI_ESCAPE) {
                 close_map_menu();
+                close_stage_menu();
             }
             return;
         }
-        /* A click anywhere else closes the target list. */
+        /* A click anywhere else closes the open list. */
         const bool on_target =
             starts_with(id, "map-") && id != "map-reset" && id != "map-grid" && id != "map-target";
         if (s_menu_button >= 0 && !on_target) {
             close_map_menu();
         }
+        const bool on_stage_menu =
+            id == "stage-select" || id == "stage-value" || starts_with(id, "stage-pick-");
+        if (s_stage_menu_open && !on_stage_menu) {
+            close_stage_menu();
+        }
         if (starts_with(id, "tab-")) {
             if (id.substr(4) != s_tab) {
                 play_sound(SOUND_MOVE);
                 show_tab(id.substr(4));
+            }
+        } else if (id == "change-disc") {
+            if (!s_disc_dialog_open && s_disc_check == nullptr) {
+                play_sound(SOUND_CONFIRM);
+                choose_new_disc();
             }
         } else if (id == "how-to-play") {
             play_sound(SOUND_CONFIRM);
@@ -1081,6 +1677,8 @@ void on_frame(void*) {
         desktop_melee_welcome_how_to_play(); /* closes this window */
         return;
     }
+    poll_disc_change();
+    poll_mod_disc();
     const Uint64 now = SDL_GetTicks();
     if (now - s_last_fast_poll >= 500) {
         s_last_fast_poll = now;
@@ -1129,6 +1727,13 @@ void on_frame(void*) {
 }
 
 void on_closed(void*) {
+    stop_disc_check();
+    stop_mod_check();
+    if (s_mod_activity == ModDiscActivity::checking) {
+        s_mod_activity = ModDiscActivity::none;
+    }
+    s_stage_menu_open = false;
+    s_menu_button = -1;
     flush_saves(true);
     s_document = nullptr; /* destroyed with its context */
     s_emblem_shown = false;
@@ -1177,6 +1782,7 @@ bool desktop_melee_settings_window_open(void) {
         body->AddEventListener(Rml::EventId::Scroll, &s_listener);
     }
     s_menu_button = -1;
+    s_stage_menu_open = false;
     aurora::rmlui::set_window_closed_callback(on_closed, nullptr);
     aurora::rmlui::set_window_frame_callback(on_frame, nullptr);
     aurora::rmlui::set_window_drop_callback(nullptr, nullptr);
@@ -1186,11 +1792,19 @@ bool desktop_melee_settings_window_open(void) {
     s_emblem_shown = false;
     show_tab(s_tab);
     refresh_all();
+    set_class("change-disc", "disabled", s_disc_dialog_open);
     s_document->Show();
     return true;
 }
 
 void desktop_melee_settings_window_close(void) {
+    stop_disc_check();
+    stop_mod_check();
+    if (s_mod_activity == ModDiscActivity::checking) {
+        s_mod_activity = ModDiscActivity::none;
+    }
+    s_stage_menu_open = false;
+    s_menu_button = -1;
     flush_saves(true);
     s_document = nullptr;
     s_emblem_shown = false;
